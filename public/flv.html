@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live CCTV Stream Player</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/flv.js/1.6.2/flv.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.4.12/hls.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1e293b, #334155);
+            color: white;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            text-align: center;
+            margin-bottom: 30px;
+            font-size: 2.5rem;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+
+        .config-panel {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 25px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .config-row {
+            display: flex;
+            gap: 20px;
+            align-items: end;
+            flex-wrap: wrap;
+        }
+
+        .form-group {
+            flex: 1;
+            min-width: 200px;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+            color: #e2e8f0;
+        }
+
+        .form-group select,
+        .form-group input {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 8px;
+            background: rgba(0, 0, 0, 0.3);
+            color: white;
+            font-size: 14px;
+        }
+
+        .form-group input:focus,
+        .form-group select:focus {
+            outline: none;
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+        }
+
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 600;
+        }
+
+        .status-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+
+        .status-connected { background: #10b981; }
+        .status-connecting { background: #f59e0b; }
+        .status-playing { background: #3b82f6; }
+        .status-paused { background: #8b5cf6; }
+        .status-disconnected { background: #ef4444; }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .video-container {
+            position: relative;
+            background: black;
+            border-radius: 15px;
+            overflow: hidden;
+            margin-bottom: 25px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.3);
+        }
+
+        #videoPlayer {
+            width: 100%;
+            height: auto;
+            min-height: 400px;
+            display: block;
+        }
+
+        .video-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(0, 0, 0, 0.8);
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 4px solid rgba(255, 255, 255, 0.3);
+            border-top: 4px solid white;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .controls {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border-radius: 15px;
+            padding: 25px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            margin-bottom: 25px;
+        }
+
+        .control-buttons {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        .btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .btn-primary { background: #3b82f6; color: white; }
+        .btn-primary:hover:not(:disabled) { background: #2563eb; transform: translateY(-2px); }
+
+        .btn-danger { background: #ef4444; color: white; }
+        .btn-danger:hover:not(:disabled) { background: #dc2626; transform: translateY(-2px); }
+
+        .btn-secondary { background: #6b7280; color: white; }
+        .btn-secondary:hover:not(:disabled) { background: #4b5563; transform: translateY(-2px); }
+
+        .btn-warning { background: #f59e0b; color: white; }
+        .btn-warning:hover:not(:disabled) { background: #d97706; transform: translateY(-2px); }
+
+        .instructions {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border-radius: 15px;
+            padding: 25px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .instructions h3 {
+            margin-bottom: 15px;
+            color: #3b82f6;
+        }
+
+        .instructions ol {
+            margin-left: 20px;
+        }
+
+        .instructions li {
+            margin-bottom: 10px;
+            line-height: 1.6;
+        }
+
+        .code-block {
+            background: rgba(0, 0, 0, 0.4);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 8px;
+            padding: 15px;
+            margin: 10px 0;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            overflow-x: auto;
+            white-space: pre;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        @media (max-width: 768px) {
+            .config-row {
+                flex-direction: column;
+            }
+
+            .control-buttons {
+                flex-direction: column;
+                align-items: stretch;
+            }
+
+            h1 {
+                font-size: 2rem;
+            }
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>🎥 Live CCTV Stream Player</h1>
+
+    <!-- Configuration Panel -->
+    <div class="config-panel">
+        <div class="config-row">
+            <div class="form-group">
+                <label for="streamType">Stream Type</label>
+                <select id="streamType">
+                    <option value="flv">HTTP-FLV (Low Latency)</option>
+                    <option value="hls">HLS (Better Compatibility)</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="streamUrl">Stream URL</label>
+                <input type="text" id="streamUrl" value="https://cctv-api.growloc.farm/live/stream.flv" readonly>
+            </div>
+
+            <div class="status-indicator">
+                <div class="status-dot status-disconnected" id="statusDot"></div>
+                <span id="statusText">Disconnected</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Video Player -->
+    <div class="video-container">
+        <video id="videoPlayer" poster="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='800' height='450'%3E%3Crect width='100%25' height='100%25' fill='%23000'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%23666' font-family='monospace' font-size='20'%3EClick Play to Start Stream%3C/text%3E%3C/svg%3E"></video>
+
+        <!-- Loading Overlay -->
+        <div class="video-overlay hidden" id="loadingOverlay">
+            <div class="spinner"></div>
+            <div>Connecting to stream...</div>
+        </div>
+
+        <!-- Error Overlay -->
+        <div class="video-overlay hidden" id="errorOverlay">
+            <div style="text-align: center; color: #ef4444;">
+                <h3>Stream Error</h3>
+                <p id="errorMessage">Failed to load stream</p>
+                <button class="btn btn-warning" onclick="reconnect()" style="margin-top: 15px;">
+                    🔄 Try Again
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Controls -->
+    <div class="controls">
+        <div class="control-buttons">
+            <button class="btn btn-primary" id="playBtn" onclick="togglePlay()">
+                ▶️ Play
+            </button>
+
+            <button class="btn btn-danger" onclick="stopStream()">
+                ⏹️ Stop
+            </button>
+
+            <button class="btn btn-secondary" id="muteBtn" onclick="toggleMute()">
+                🔊 Mute
+            </button>
+
+            <button class="btn btn-warning" onclick="reconnect()">
+                🔄 Reconnect
+            </button>
+        </div>
+    </div>
+
+    <!-- Instructions -->
+    <div class="instructions">
+        <h3>🚀 Setup Instructions</h3>
+        <ol>
+            <li><strong>Start Node Media Server:</strong> Run your server on ports 1935 (RTMP), 8000 (HTTP-FLV), and 8001 (HLS)</li>
+            <li><strong>Stream with FFmpeg:</strong>
+                <div class="code-block">ffmpeg -i [YOUR_CCTV_URL] -c:v libx264 -c:a aac -f flv rtmp://localhost:1935/live/stream</div>
+            </li>
+            <li><strong>Select Stream Type:</strong> Choose HTTP-FLV for low latency or HLS for better compatibility</li>
+            <li><strong>Click Play:</strong> Start watching your live CCTV feed</li>
+        </ol>
+
+        <h3>🎯 Example CCTV URLs:</h3>
+        <div class="code-block">
+            # IP Camera (RTSP)
+            ffmpeg -i rtsp://admin:password@192.168.1.100:554/stream1 -c:v libx264 -preset fast -f flv rtmp://localhost:1935/live/stream
+
+            # HTTP Camera
+            ffmpeg -i http://192.168.1.100:8080/video -c:v libx264 -f flv rtmp://localhost:1935/live/stream
+
+            # Test Pattern (for testing)
+            ffmpeg -f lavfi -i testsrc2=size=1280x720:rate=30 -c:v libx264 -preset ultrafast -f flv rtmp://localhost:1935/live/stream
+        </div>
+    </div>
+</div>
+
+<script>
+    let player = null;
+    let isPlaying = false;
+    let isMuted = false;
+    let streamType = 'flv';
+
+    const video = document.getElementById('videoPlayer');
+    const playBtn = document.getElementById('playBtn');
+    const muteBtn = document.getElementById('muteBtn');
+    const streamTypeSelect = document.getElementById('streamType');
+    const streamUrlInput = document.getElementById('streamUrl');
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const loadingOverlay = document.getElementById('loadingOverlay');
+    const errorOverlay = document.getElementById('errorOverlay');
+    const errorMessage = document.getElementById('errorMessage');
+
+    // Stream URLs
+    const streamUrls = {
+        flv: 'https://cctv-api.growloc.farm/live/stream.flv',
+        hls: 'http://localhost:9051/live/stream/index.m3u8'
+    };
+
+    // Update stream URL when type changes
+    streamTypeSelect.addEventListener('change', function() {
+        streamType = this.value;
+        streamUrlInput.value = streamUrls[streamType];
+        if (isPlaying) {
+            stopStream();
+            setTimeout(() => initializePlayer(), 500);
+        }
+    });
+
+    // Initialize player based on stream type
+    function initializePlayer() {
+        hideOverlays();
+        showLoading();
+        updateStatus('connecting');
+
+        if (player) {
+            try {
+                player.destroy();
+            } catch (e) {
+                console.log('Error destroying previous player:', e);
+            }
+            player = null;
+        }
+
+        const streamUrl = streamUrls[streamType];
+
+        if (streamType === 'flv' && window.flvjs && flvjs.isSupported()) {
+            player = flvjs.createPlayer({
+                type: 'flv',
+                url: streamUrl,
+                isLive: true,
+                hasAudio: true,
+                hasVideo: true,
+                enableWorker: true,
+                enableStashBuffer: false,
+                stashInitialSize: 128,
+                lazyLoad: true,
+                lazyLoadMaxDuration: 3 * 60,
+                deferLoadAfterSourceOpen: false
+            });
+
+            player.attachMediaElement(video);
+            player.load();
+
+            player.on(flvjs.Events.ERROR, function(errorType, errorDetail, errorInfo) {
+                console.error('FLV Error:', errorType, errorDetail, errorInfo);
+                showError(`FLV Error: ${errorDetail}`);
+                updateStatus('disconnected');
+            });
+
+            player.on(flvjs.Events.LOADING_COMPLETE, function() {
+                console.log('FLV loading complete');
+                hideLoading();
+                updateStatus('connected');
+            });
+
+            player.on(flvjs.Events.METADATA_ARRIVED, function() {
+                console.log('FLV metadata arrived');
+                hideLoading();
+                updateStatus('connected');
+            });
+
+        } else if (streamType === 'hls') {
+            if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                // Native HLS support (Safari)
+                video.src = streamUrl;
+            } else if (window.Hls && Hls.isSupported()) {
+                // Use hls.js for other browsers
+                player = new Hls({
+                    enableWorker: true,
+                    lowLatencyMode: true,
+                    backBufferLength: 90
+                });
+
+                player.loadSource(streamUrl);
+                player.attachMedia(video);
+
+                player.on(Hls.Events.ERROR, function(event, data) {
+                    console.error('HLS Error:', data);
+                    if (data.fatal) {
+                        showError(`HLS Error: ${data.details}`);
+                        updateStatus('disconnected');
+                    }
+                });
+
+                player.on(Hls.Events.MANIFEST_PARSED, function() {
+                    console.log('HLS manifest parsed');
+                    hideLoading();
+                    updateStatus('connected');
+                });
+            } else {
+                showError('HLS is not supported in this browser');
+                updateStatus('disconnected');
+                return;
+            }
+
+            video.addEventListener('loadstart', () => updateStatus('connecting'));
+            video.addEventListener('loadeddata', () => {
+                hideLoading();
+                updateStatus('connected');
+            });
+            video.addEventListener('error', () => {
+                showError('Failed to load HLS stream');
+                updateStatus('disconnected');
+            });
+        } else {
+            showError('Stream type not supported');
+            updateStatus('disconnected');
+            return;
+        }
+
+        // Common video events
+        video.addEventListener('play', () => {
+            updateStatus('playing');
+            playBtn.innerHTML = '⏸️ Pause';
+            isPlaying = true;
+        });
+
+        video.addEventListener('pause', () => {
+            updateStatus(video.currentTime > 0 ? 'paused' : 'connected');
+            playBtn.innerHTML = '▶️ Play';
+            isPlaying = false;
+        });
+
+        video.addEventListener('waiting', () => {
+            showLoading();
+        });
+
+        video.addEventListener('playing', () => {
+            hideLoading();
+        });
+    }
+
+    // Play/Pause toggle
+    async function togglePlay() {
+        try {
+            if (!isPlaying) {
+                if (!player && !video.src) {
+                    initializePlayer();
+                    // Wait a bit for initialization
+                    setTimeout(async () => {
+                        try {
+                            await video.play();
+                        } catch (e) {
+                            console.error('Play failed:', e);
+                            showError('Failed to start playback');
+                        }
+                    }, 1000);
+                } else {
+                    await video.play();
+                }
+            } else {
+                video.pause();
+            }
+        } catch (error) {
+            console.error('Toggle play error:', error);
+            showError('Playback failed');
+        }
+    }
+
+    // Stop stream
+    function stopStream() {
+        if (player) {
+            try {
+                player.destroy();
+            } catch (e) {
+                console.log('Error destroying player:', e);
+            }
+            player = null;
+        }
+
+        video.pause();
+        video.src = '';
+        video.load();
+
+        isPlaying = false;
+        playBtn.innerHTML = '▶️ Play';
+        updateStatus('disconnected');
+        hideOverlays();
+    }
+
+    // Toggle mute
+    function toggleMute() {
+        video.muted = !video.muted;
+        isMuted = video.muted;
+        muteBtn.innerHTML = isMuted ? '🔇 Unmute' : '🔊 Mute';
+    }
+
+    // Reconnect
+    function reconnect() {
+        stopStream();
+        setTimeout(() => {
+            initializePlayer();
+        }, 1000);
+    }
+
+    // Status management
+    function updateStatus(status) {
+        const statusClasses = {
+            connected: 'status-connected',
+            connecting: 'status-connecting',
+            playing: 'status-playing',
+            paused: 'status-paused',
+            disconnected: 'status-disconnected'
+        };
+
+        const statusTexts = {
+            connected: 'Connected',
+            connecting: 'Connecting',
+            playing: 'Playing',
+            paused: 'Paused',
+            disconnected: 'Disconnected'
+        };
+
+        // Remove all status classes
+        Object.values(statusClasses).forEach(cls => {
+            statusDot.classList.remove(cls);
+        });
+
+        // Add current status class
+        if (statusClasses[status]) {
+            statusDot.classList.add(statusClasses[status]);
+            statusText.textContent = statusTexts[status];
+        }
+    }
+
+    // Overlay management
+    function showLoading() {
+        loadingOverlay.classList.remove('hidden');
+        errorOverlay.classList.add('hidden');
+    }
+
+    function showError(message) {
+        errorMessage.textContent = message;
+        errorOverlay.classList.remove('hidden');
+        loadingOverlay.classList.add('hidden');
+    }
+
+    function hideLoading() {
+        loadingOverlay.classList.add('hidden');
+    }
+
+    function hideOverlays() {
+        loadingOverlay.classList.add('hidden');
+        errorOverlay.classList.add('hidden');
+    }
+
+    // Initialize
+    document.addEventListener('DOMContentLoaded', function() {
+        updateStatus('disconnected');
+        console.log('Live Stream Player loaded');
+        console.log('FLV.js supported:', window.flvjs && flvjs.isSupported());
+        console.log('HLS.js supported:', window.Hls && Hls.isSupported());
+    });
+</script>
+</body>
+</html>
